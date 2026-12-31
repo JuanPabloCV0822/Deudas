@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Mis adeudos</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{--bg:#f2f4f3;--box:#fff;--ink:#17211d;--mut:#5c6863;--line:#d5ddda;--acc:#14634a;--on:#fff;--red:#b42318;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root{--bg:#101513;--box:#1a211e;--ink:#e8efec;--mut:#9dada6;--line:#303b36;--acc:#63d3a8;--on:#06261b;--red:#ff8f85;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:32rem;margin:auto;padding:1.5rem 1rem 3rem;overflow-wrap:anywhere}
+h1,h2{margin:0}h1{font-size:1.5rem}h2{font-size:1.5rem;flex:1;min-width:0}
+#total{font-size:2rem;font-weight:700;margin:0 0 1rem}
+section{background:var(--box);border-radius:.8rem;padding:.8rem;margin-top:.8rem}
+header,.item{display:flex;gap:.6rem;align-items:center}
+header strong,#total{color:var(--red)}
+.item{border-top:1px solid var(--line);padding:.6rem 0}
+.item div{flex:1;min-width:0}
+small{display:block;color:var(--mut)}
+form{display:grid;gap:.5rem;margin-top:.5rem}
+input,button{font:inherit;color:var(--ink);background:var(--box);border:1px solid var(--line);border-radius:.5rem;padding:.6rem;min-width:0;width:100%}
+.item button{width:auto;font-size:.9rem}
+button.go{background:var(--acc);color:var(--on);border:0;font-weight:600}
+summary{color:var(--acc);font-weight:600;padding:.6rem 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Mis adeudos</h1>
+<small>Total por cobrar</small>
+<p id="total"></p>
+<section><details id="nuevo"><summary>Nueva persona</summary><div id="alta"></div></details></section>
+<p id="nota" role="status"></p>
+<div id="lista"></div>
+</main>
+<script>
+const KEY="adeudos",$=id=>document.getElementById(id),abiertas=new Set();
+let data=[];
+try{data=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const el=(tag,props,...h)=>{const n=Object.assign(document.createElement(tag),props);n.append(...h);return n};
+const dinero=c=>(c/100).toLocaleString("es-MX",{style:"currency",currency:"MXN"});
+const suma=l=>l.reduce((a,x)=>a+x.centavos,0);
+function guardar(){
+  try{localStorage.setItem(KEY,JSON.stringify(data));$("nota").textContent=""}
+  catch(e){$("nota").textContent="No se pudo guardar. Revisa el espacio libre del teléfono."}
+  pintar();
+}
+function formulario(persona){
+  const campo=(placeholder,extra)=>el("input",{placeholder,ariaLabel:placeholder,required:true,...extra});
+  const nombre=persona?null:campo("Nombre de la persona");
+  const concepto=campo("¿Qué fue?");
+  const monto=campo("Cantidad ($)",{type:"number",min:"0.01",step:"0.01",inputMode:"decimal"});
+  const d=new Date();
+  const fecha=campo("Fecha",{type:"date",value:new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)});
+  const f=el("form",{},...[nombre,concepto,monto,fecha].filter(Boolean),el("button",{className:"go",textContent:"Guardar adeudo"}));
+  f.onsubmit=e=>{
+    e.preventDefault();
+    const n=persona||nombre.value.trim(),c=concepto.value.trim(),centavos=Math.round(monto.value*100);
+    if(!n||!c||!(centavos>0))return;
+    const igual=data.find(x=>x.nombre.localeCompare(n,"es",{sensitivity:"accent"})===0);
+    const p=igual?igual.nombre:n;
+    data.push({nombre:p,concepto:c,centavos,fecha:fecha.value});
+    abiertas.delete(p);$("nuevo").open=false;f.reset();guardar();
+  };
+  return f;
+}
+function pintar(){
+  $("total").textContent=dinero(suma(data));
+  const nombres=[...new Set(data.map(x=>x.nombre))].sort((a,b)=>a.localeCompare(b,"es"));
+  $("lista").replaceChildren(...nombres.map(n=>{
+    const l=data.filter(x=>x.nombre===n).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+    const items=l.map(x=>{
+      const b=el("button",{type:"button",textContent:"Pagado"});
+      b.onclick=()=>{if(b.textContent==="Pagado")b.textContent="¿Seguro?";else{data.splice(data.indexOf(x),1);guardar()}};
+      const f=new Date(x.fecha+"T12:00").toLocaleDateString("es-MX",{day:"numeric",month:"short",year:"numeric"});
+      return el("div",{className:"item"},el("div",{},x.concepto,el("small",{textContent:f})),el("span",{textContent:dinero(x.centavos)}),b);
+    });
+    const det=el("details",{open:abiertas.has(n)},el("summary",{textContent:"Añadir adeudo"}),formulario(n));
+    det.ontoggle=()=>det.open?abiertas.add(n):abiertas.delete(n);
+    return el("section",{},el("header",{},el("h2",{textContent:n}),el("strong",{textContent:dinero(suma(l))})),...items,det);
+  }));
+}
+$("alta").append(formulario());
+pintar();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
